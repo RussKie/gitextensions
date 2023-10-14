@@ -1,4 +1,5 @@
 using System.ComponentModel.Design;
+using System.Diagnostics;
 using System.Text;
 using GitCommands;
 using GitCommands.Git;
@@ -11,12 +12,13 @@ using GitUI.HelperDialogs;
 using GitUIPluginInterfaces;
 using GitUIPluginInterfaces.RepositoryHosts;
 using JetBrains.Annotations;
+using ResourceManager;
 using static GitUI.CommandsDialogs.FormBrowse;
 
 namespace GitUI
 {
     /// <summary>Contains methods to invoke GitEx forms, dialogs, etc.</summary>
-    public sealed class GitUICommands : IGitUICommands
+    public sealed class GitUICommands : IGitUICommands, ICurrentGitModuleProvider
     {
         private const string BlameHistoryCommand = "blamehistory";
         private const string FileHistoryCommand = "filehistory";
@@ -40,6 +42,8 @@ namespace GitUI
             ArgumentNullException.ThrowIfNull(serviceProvider);
             _serviceProvider = serviceProvider;
 
+            RegisterSelfAsCurrentGitModuleProvider();
+
             Module = module ?? throw new ArgumentNullException(nameof(module));
 
             _commitTemplateManager = new CommitTemplateManager(() => module);
@@ -48,6 +52,19 @@ namespace GitUI
 
             _fullPathResolver = new FullPathResolver(() => Module.WorkingDir);
             _findFilePredicateProvider = new FindFilePredicateProvider();
+
+            void RegisterSelfAsCurrentGitModuleProvider()
+            {
+                // This is a hack, but in lieu of a better approach this works
+                if (serviceProvider is not ServiceContainer container)
+                {
+                    Debug.Fail($"We need {nameof(ServiceContainer)} to regsiter self as {nameof(ICurrentGitModuleProvider)}");
+                    return;
+                }
+
+                container.RemoveService<ICurrentGitModuleProvider>();
+                container.AddService<ICurrentGitModuleProvider>(this);
+            }
         }
 
         public IGitModule GitModule => Module;
@@ -1995,6 +2012,8 @@ namespace GitUI
         #endregion
 
         internal TestAccessor GetTestAccessor() => new(this);
+
+        IGitModule ICurrentGitModuleProvider.Get() => Module;
 
         internal struct TestAccessor
         {

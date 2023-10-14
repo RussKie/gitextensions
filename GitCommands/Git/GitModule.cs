@@ -35,7 +35,6 @@ namespace GitCommands
 
         private readonly object _lock = new();
         private readonly IIndexLockManager _indexLockManager;
-        private readonly ICommitDataManager _commitDataManager;
         private readonly IGitTreeParser _gitTreeParser = new GitTreeParser();
         private readonly IRevisionDiffProvider _revisionDiffProvider = new RevisionDiffProvider();
         private readonly GetAllChangedFilesOutputParser _getAllChangedFilesOutputParser;
@@ -68,7 +67,6 @@ namespace GitCommands
             WorkingDir = (workingDir ?? "").NormalizePath().NormalizeWslPath().EnsureTrailingPathSeparator();
             WorkingDirGitDir = GitDirectoryResolverInstance.Resolve(WorkingDir);
             _indexLockManager = new IndexLockManager(this);
-            _commitDataManager = new CommitDataManager(() => this);
             _getAllChangedFilesOutputParser = new GetAllChangedFilesOutputParser(() => this);
             _gitWindowsExecutable = new Executable(() => AppSettings.GitCommand, WorkingDir);
             _gitWindowsCommandRunner = new GitCommandRunner(_gitWindowsExecutable, () => SystemEncoding);
@@ -2596,7 +2594,7 @@ namespace GitCommands
             return status;
         }
 
-        private void GetCurrentSubmoduleStatus(IReadOnlyList<GitItemStatus> status)
+        private void GetCurrentSubmoduleStatus(IReadOnlyList<GitItemStatus> status, ICommitDataManager commitDataManager)
         {
             foreach (GitItemStatus item in status)
             {
@@ -2605,14 +2603,14 @@ namespace GitCommands
                     GitItemStatus localItem = item;
                     localItem.SetSubmoduleStatus(ThreadHelper.JoinableTaskFactory.RunAsync(async () =>
                     {
-                        return await SubmoduleHelpers.GetCurrentSubmoduleChangesAsync(this, localItem.Name, localItem.OldName, localItem.Staged == StagedStatus.Index)
+                        return await SubmoduleHelpers.GetCurrentSubmoduleChangesAsync(commitDataManager, this, localItem.Name, localItem.OldName, localItem.Staged == StagedStatus.Index)
                             .ConfigureAwait(false);
                     }));
                 }
             }
         }
 
-        private void GetSubmoduleStatus(IReadOnlyList<GitItemStatus> status, ObjectId? firstId, ObjectId? secondId)
+        private void GetSubmoduleStatus(IReadOnlyList<GitItemStatus> status, ObjectId? firstId, ObjectId? secondId, ICommitDataManager commitDataManager)
         {
             foreach (GitItemStatus item in status.Where(i => i.IsSubmodule))
             {
@@ -2621,7 +2619,7 @@ namespace GitCommands
                         async () =>
                         {
                             await TaskScheduler.Default.SwitchTo(alwaysYield: true);
-                            return await SubmoduleHelpers.GetCurrentSubmoduleChangesAsync(this, item.Name, item.OldName, firstId, secondId)
+                            return await SubmoduleHelpers.GetCurrentSubmoduleChangesAsync(commitDataManager, this, item.Name, item.OldName, firstId, secondId)
                                 .ConfigureAwait(false);
                         }));
             }
@@ -3647,7 +3645,7 @@ namespace GitCommands
                 : null;
         }
 
-        public SubmoduleStatus CheckSubmoduleStatus(ObjectId? commit, ObjectId? oldCommit, CommitData? data, CommitData? oldData, bool loadData = false)
+        public SubmoduleStatus CheckSubmoduleStatus(ICommitDataManager commitDataManager, ObjectId? commit, ObjectId? oldCommit, CommitData? data, CommitData? oldData, bool loadData = false)
         {
             // Submodule directory must exist to run commands, unknown otherwise
             if (!IsValidGitWorkingDir() || oldCommit is null)
@@ -3684,7 +3682,7 @@ namespace GitCommands
 
             if (loadData)
             {
-                oldData = _commitDataManager.GetCommitData(oldCommit.ToString(), cache: true);
+                oldData = commitDataManager.GetCommitData(oldCommit.ToString(), cache: true);
             }
 
             if (oldData is null)
@@ -3694,7 +3692,7 @@ namespace GitCommands
 
             if (loadData)
             {
-                data = _commitDataManager.GetCommitData(commit.ToString(), cache: true);
+                data = commitDataManager.GetCommitData(commit.ToString(), cache: true);
             }
 
             if (data is null)
@@ -3716,11 +3714,6 @@ namespace GitCommands
             }
 
             return SubmoduleStatus.Unknown;
-        }
-
-        public SubmoduleStatus CheckSubmoduleStatus(ObjectId? commit, ObjectId? oldCommit)
-        {
-            return CheckSubmoduleStatus(commit, oldCommit, null, null, true);
         }
 
         /// <summary>

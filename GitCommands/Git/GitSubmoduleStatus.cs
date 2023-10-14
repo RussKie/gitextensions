@@ -26,12 +26,7 @@ namespace GitCommands
             RemovedCommits = removedCommits;
         }
 
-        public GitModule GetSubmodule(GitModule module)
-        {
-            return module.GetSubmodule(Name);
-        }
-
-        public void CheckSubmoduleStatus(GitModule? submodule)
+        public void CheckSubmoduleStatus(ICommitDataManager commitDataManager, GitModule? submodule)
         {
             if (submodule is null)
             {
@@ -39,7 +34,7 @@ namespace GitCommands
                 return;
             }
 
-            Status = submodule.CheckSubmoduleStatus(Commit, OldCommit);
+            Status = submodule.CheckSubmoduleStatus(commitDataManager, Commit, OldCommit, data: null, oldData: null, loadData: true);
         }
 
         public string AddedAndRemovedString()

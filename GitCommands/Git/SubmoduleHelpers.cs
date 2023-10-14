@@ -8,32 +8,32 @@ namespace GitCommands.Git
 {
     public static class SubmoduleHelpers
     {
-        public static async Task<GitSubmoduleStatus?> GetCurrentSubmoduleChangesAsync(GitModule module, string? fileName, string? oldFileName, ObjectId? firstId, ObjectId? secondId)
+        public static async Task<GitSubmoduleStatus?> GetCurrentSubmoduleChangesAsync(ICommitDataManager commitDataManager, GitModule module, string? fileName, string? oldFileName, ObjectId? firstId, ObjectId? secondId)
         {
             (Patch? patch, string? errorMessage) = await module.GetSingleDiffAsync(firstId, secondId, fileName, oldFileName, "", GitModule.SystemEncoding, cacheResult: true).ConfigureAwait(false);
             return patch is null
                 ? new GitSubmoduleStatus(errorMessage ?? "", null, false, null, null, null, null)
-                : ParseSubmodulePatchStatus(patch, module, fileName);
+                : ParseSubmodulePatchStatus(commitDataManager, patch, module, fileName);
         }
 
-        public static async Task<GitSubmoduleStatus?> GetCurrentSubmoduleChangesAsync(GitModule module, string? fileName, string? oldFileName, bool staged, bool noLocks = false)
+        public static async Task<GitSubmoduleStatus?> GetCurrentSubmoduleChangesAsync(ICommitDataManager commitDataManager, GitModule module, string? fileName, string? oldFileName, bool staged, bool noLocks = false)
         {
             Patch? patch = await module.GetCurrentChangesAsync(fileName, oldFileName, staged, "", noLocks: noLocks).ConfigureAwait(false);
-            return ParseSubmodulePatchStatus(patch, module, fileName);
+            return ParseSubmodulePatchStatus(commitDataManager, patch, module, fileName);
         }
 
-        public static Task<GitSubmoduleStatus?> GetCurrentSubmoduleChangesAsync(GitModule module, string submodule, bool noLocks = false)
+        public static Task<GitSubmoduleStatus?> GetCurrentSubmoduleChangesAsync(ICommitDataManager commitDataManager, GitModule module, string submodule, bool noLocks = false)
         {
-            return GetCurrentSubmoduleChangesAsync(module, submodule, submodule, false, noLocks: noLocks);
+            return GetCurrentSubmoduleChangesAsync(commitDataManager, module, submodule, submodule, false, noLocks: noLocks);
         }
 
-        private static GitSubmoduleStatus? ParseSubmodulePatchStatus(Patch? patch, GitModule module, string? fileName)
+        private static GitSubmoduleStatus? ParseSubmodulePatchStatus(ICommitDataManager commitDataManager, Patch? patch, GitModule module, string? fileName)
         {
             GitSubmoduleStatus? submoduleStatus = ParseSubmoduleStatus(patch?.Text, module, fileName);
             if (submoduleStatus is not null && submoduleStatus.Commit != submoduleStatus.OldCommit)
             {
-                GitModule submodule = submoduleStatus.GetSubmodule(module);
-                submoduleStatus.CheckSubmoduleStatus(submodule);
+                var submodule = module.GetSubmodule(patch?.Text);
+                submoduleStatus.CheckSubmoduleStatus(commitDataManager, submodule);
             }
 
             return submoduleStatus;

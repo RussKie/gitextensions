@@ -158,7 +158,7 @@ namespace GitUI.CommitInfo
             else
             {
                 _linkFactory = source.UICommands.GetRequiredService<ILinkFactory>();
-                _commitDataBodyRenderer = new CommitDataBodyRenderer(() => Module, _linkFactory);
+                _commitDataBodyRenderer = source.UICommands.GetRequiredService<ICommitDataBodyRenderer>();
                 _refsFormatter = new RefsFormatter(_linkFactory);
 
                 LoadHotkeys(FormBrowse.HotkeySettingsName);

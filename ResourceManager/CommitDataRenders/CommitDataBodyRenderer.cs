@@ -18,21 +18,21 @@ namespace ResourceManager.CommitDataRenders
     /// <summary>
     /// Renders the body of a commit message.
     /// </summary>
-    public sealed class CommitDataBodyRenderer : ICommitDataBodyRenderer
+    internal sealed class CommitDataBodyRenderer : ICommitDataBodyRenderer
     {
-        private readonly Func<IGitModule> _getModule;
-        private readonly ILinkFactory _linkFactory;
+        private readonly IServiceProvider _serviceProvider;
 
-        public CommitDataBodyRenderer(Func<IGitModule> getModule, ILinkFactory linkFactory)
+        public CommitDataBodyRenderer(IServiceProvider serviceProvider)
         {
-            _getModule = getModule;
-            _linkFactory = linkFactory;
+            // NOTE: We can't inject ICurrentGitModuleProvider because it's a transient dependency.
+
+            _serviceProvider = serviceProvider;
         }
 
         /// <summary>
         /// Render the body of a commit message.
         /// </summary>
-        public string Render(CommitData commitData, bool showRevisionsAsLinks)
+        public string Render(CommitData? commitData, bool showRevisionsAsLinks)
         {
             if (commitData is null)
             {
@@ -43,16 +43,17 @@ namespace ResourceManager.CommitDataRenders
 
             if (showRevisionsAsLinks)
             {
-                body = GitRevision.Sha1HashShortRegex.Replace(body, match => ProcessHashCandidate(match.Value));
+                var gitModuleProvider = _serviceProvider.GetRequiredService<ICurrentGitModuleProvider>();
+                var linkFactory = _serviceProvider.GetRequiredService<ILinkFactory>();
+                body = GitRevision.Sha1HashShortRegex.Replace(body, match => ProcessHashCandidate(match.Value, gitModuleProvider, linkFactory));
             }
 
             return body;
         }
 
-        private string ProcessHashCandidate(string hash)
+        private static string ProcessHashCandidate(string hash, ICurrentGitModuleProvider gitModuleProvider, ILinkFactory linkFactory)
         {
-            IGitModule module = _getModule();
-
+            IGitModule module = gitModuleProvider.Get();
             if (module is null)
             {
                 return hash;
@@ -63,7 +64,7 @@ namespace ResourceManager.CommitDataRenders
                 return hash;
             }
 
-            return _linkFactory.CreateCommitLink(fullHash, hash, true);
+            return linkFactory.CreateCommitLink(fullHash, hash, preserveGuidInLinkText: true);
         }
     }
 }

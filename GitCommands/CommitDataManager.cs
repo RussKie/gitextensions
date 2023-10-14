@@ -1,3 +1,4 @@
+using System;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
@@ -34,13 +35,15 @@ namespace GitCommands
         void UpdateBody(CommitData commitData, bool appendNotesOnly, out string? error);
     }
 
-    public sealed class CommitDataManager : ICommitDataManager
+    internal sealed class CommitDataManager : ICommitDataManager
     {
-        private readonly Func<IGitModule> _getModule;
+        private readonly IServiceProvider _serviceProvider;
 
-        public CommitDataManager(Func<IGitModule> getModule)
+        public CommitDataManager(IServiceProvider serviceProvider)
         {
-            _getModule = getModule;
+            // NOTE: We can't inject ICurrentGitModuleProvider because it's a transient dependency.
+
+            _serviceProvider = serviceProvider;
         }
 
         /// <inheritdoc />
@@ -49,7 +52,8 @@ namespace GitCommands
             const string BodyAndNotesFormat = "%B%nNotes:%n%-N";
             const string NotesFormat = "%-N";
 
-            if (!TryGetCommitLog(commitData.ObjectId.ToString(), appendNotesOnly ? NotesFormat : BodyAndNotesFormat, out error, out string? data, cache: false))
+            IGitModule module = _serviceProvider.GetRequiredService<ICurrentGitModuleProvider>().Get();
+            if (!TryGetCommitLog(module, commitData.ObjectId.ToString(), appendNotesOnly ? NotesFormat : BodyAndNotesFormat, out error, out string? data, cache: false))
             {
                 return;
             }
@@ -58,7 +62,7 @@ namespace GitCommands
             {
                 if (!string.IsNullOrWhiteSpace(data))
                 {
-                    commitData.Body += $"\nNotes:\n    {GetModule().ReEncodeCommitMessage(data.Replace('\v', '\n'))}";
+                    commitData.Body += $"\nNotes:\n    {module.ReEncodeCommitMessage(data.Replace('\v', '\n'))}";
                 }
             }
             else
@@ -66,14 +70,15 @@ namespace GitCommands
                 string[] lines = data.Split(Delimiters.LineAndVerticalFeed);
 
                 // Commit message is not re-encoded by Git when format is given
-                commitData.Body = GetModule().ReEncodeCommitMessage(ProcessDiffNotes(startIndex: 0, lines));
+                commitData.Body = module.ReEncodeCommitMessage(ProcessDiffNotes(startIndex: 0, lines));
             }
         }
 
         /// <inheritdoc />
         public CommitData? GetCommitData(string commitId, bool includeNotes = false)
         {
-            GitRevision revision = new RevisionReader(GetModule(), allBodies: true).GetRevision(commitId, hasNotes: includeNotes, cancellationToken: default);
+            IGitModule module = _serviceProvider.GetRequiredService<ICurrentGitModuleProvider>().Get();
+            GitRevision revision = new RevisionReader(module, allBodies: true).GetRevision(commitId, hasNotes: includeNotes, cancellationToken: default);
             return revision is not null
                 ? CreateFromRevision(revision, null)
                 : null;
@@ -99,19 +104,12 @@ namespace GitCommands
             { ChildIds = children };
         }
 
-        private IGitModule GetModule()
-        {
-            IGitModule module = _getModule();
-
-            if (module is null)
-            {
-                throw new ArgumentException($"Require a valid instance of {nameof(IGitModule)}");
-            }
-
-            return module;
-        }
-
-        private bool TryGetCommitLog(string commitId, string format, [NotNullWhen(returnValue: false)] out string? error, [NotNullWhen(returnValue: true)] out string? data, bool cache)
+        private static bool TryGetCommitLog(
+            IGitModule module,
+            string commitId,
+            string format,
+            [NotNullWhen(returnValue: false)] out string? error,
+            [NotNullWhen(returnValue: true)] out string? data, bool cache)
         {
             if (commitId.IsArtificial())
             {
@@ -130,7 +128,7 @@ namespace GitCommands
             // This command can be cached if commitId is a git sha and Notes are ignored
             DebugHelpers.Assert(!cache || ObjectId.TryParse(commitId, out _), $"git-log cache should be used only for sha ({commitId})");
 
-            ExecutionResult exec = GetModule().GitExecutable.Execute(arguments,
+            ExecutionResult exec = module.GitExecutable.Execute(arguments,
                 outputEncoding: GitModule.LosslessEncoding,
                 cache: cache ? GitModule.GitCommandCache : null, throwOnErrorExit: false);
 

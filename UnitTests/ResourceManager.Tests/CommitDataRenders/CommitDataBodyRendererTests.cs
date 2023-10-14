@@ -1,4 +1,5 @@
-﻿using FluentAssertions;
+﻿using System.ComponentModel.Design;
+using FluentAssertions;
 using GitCommands;
 using GitUIPluginInterfaces;
 using NSubstitute;
@@ -11,20 +12,21 @@ namespace ResourceManagerTests.CommitDataRenders
     public class CommitDataBodyRendererTests
     {
         private IGitModule _module;
-        private Func<IGitModule> _getModule;
-        private ILinkFactory _linkFactory;
         private CommitDataBodyRenderer _renderer;
-        private CommitDataBodyRenderer _rendererReal;
 
         [SetUp]
         public void Setup()
         {
             _module = Substitute.For<IGitModule>();
-            _getModule = () => _module;
-            _linkFactory = Substitute.For<ILinkFactory>();
 
-            _renderer = new CommitDataBodyRenderer(_getModule, _linkFactory);
-            _rendererReal = new CommitDataBodyRenderer(_getModule, new LinkFactory());
+            ICurrentGitModuleProvider currentGitModuleProvider = Substitute.For<ICurrentGitModuleProvider>();
+            currentGitModuleProvider.Get().Returns(_module);
+
+            ServiceContainer serviceContainer = new();
+            serviceContainer.AddService(currentGitModuleProvider);
+            serviceContainer.AddService<ILinkFactory>(new LinkFactory());
+
+            _renderer = new CommitDataBodyRenderer(serviceContainer);
         }
 
         [Test]
@@ -34,7 +36,7 @@ namespace ResourceManagerTests.CommitDataRenders
         }
 
         [Test]
-        public void Render_should_render_body_with_links()
+        public async Task Render_should_render_body_with_links()
         {
             _module.TryResolvePartialCommitId(Arg.Any<string>(), out _).Returns(ci =>
             {
@@ -62,17 +64,11 @@ b3e7944 and 11119447928051cfb3494c9c0ef1a1d0ecde56a8
 
             string result = _rendererReal.Render(data, true);
 
-            result.Should().Be(@"fix\n\nAllow cherry-picking multiple commits from FormBrowse menu
-
-This short hex number shall not be turned into a link 12ab56, neither a github e-mail 1234567+user@github.com
-b3e79447928051cfb3494c9c0ef1a1d0ecde56a8f is too long for a commit hash.
-The ability to do so from the RevisionGrid context menu has been added in commit
-<a href='gitext://gotocommit/b3e79447928051cfb3494c9c0ef1a1d0ecde56a8'>b3e7944</a> and <a href='gitext://gotocommit/11119447928051cfb3494c9c0ef1a1d0ecde56a8'>11119447928051cfb3494c9c0ef1a1d0ecde56a8</a>
-@line 42.");
+            await Verifier.Verify(result);
         }
 
         [Test]
-        public void Render_should_render_body_without_links()
+        public async Task Render_should_render_body_without_links()
         {
             CommitData data = new(ObjectId.Random(),
                 Array.Empty<ObjectId>(),
@@ -82,8 +78,7 @@ The ability to do so from the RevisionGrid context menu has been added in commit
 
             string result = _rendererReal.Render(data, false);
 
-            // TODO remove leading newline and achieve padding at the top via the control layout
-            result.Should().Be("fix\n\nAllow cherry-picking multiple commits from FormBrowse menu\r\n\r\nThe ability to do so from the RevisionGrid context menu has been added in commit\r\nb3e79447928051cfb3494c9c0ef1a1d0ecde56a8");
+            await Verifier.Verify(result);
         }
     }
 }
