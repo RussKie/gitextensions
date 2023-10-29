@@ -32,7 +32,7 @@ namespace GitCommands.Git
             GitSubmoduleStatus? submoduleStatus = ParseSubmoduleStatus(patch?.Text, module, fileName);
             if (submoduleStatus is not null && submoduleStatus.Commit != submoduleStatus.OldCommit)
             {
-                var submodule = module.GetSubmodule(patch?.Text);
+                GitModule submodule = module.GetSubmodule(patch?.Text);
                 submoduleStatus.CheckSubmoduleStatus(commitDataManager, submodule);
             }
 

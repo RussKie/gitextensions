@@ -6,7 +6,8 @@ namespace GitUI
 {
     public sealed partial class FileStatusDiffCalculator
     {
-        private readonly Func<GitModule> _getModule;
+        private readonly IServiceProvider _serviceProvider;
+        private readonly ICommitDataManager _commitDataManager;
 
         // Currently bound revisions etc. Cache so we can reload the view, if AppSettings.ShowDiffForAllParents is changed.
         private FileStatusDiffCalculatorInfo _fileStatusDiffCalculatorInfo = new();
@@ -15,9 +16,12 @@ namespace GitUI
         public Func<ObjectId, string>? DescribeRevision { get; set; }
         public Func<GitRevision, GitRevision>? GetActualRevision { get; set; }
 
-        public FileStatusDiffCalculator(Func<GitModule> getModule)
+        public FileStatusDiffCalculator(IServiceProvider serviceProvider)
         {
-            _getModule = getModule;
+            // NOTE: We can't inject ICurrentGitModuleProvider because it's a transient dependency.
+
+            _serviceProvider = serviceProvider;
+            _commitDataManager = _serviceProvider.GetRequiredService<ICommitDataManager>();
         }
 
         public IReadOnlyList<FileStatusWithDescription> Reload()
@@ -39,7 +43,9 @@ namespace GitUI
                 return Array.Empty<FileStatusWithDescription>();
             }
 
-            GitModule module = GetModule();
+            // TODO: this will be resolved in the future
+            GitModule module = (GitModule)_serviceProvider.GetRequiredService<ICurrentGitModuleProvider>().Get();
+
             List<FileStatusWithDescription> fileStatusDescs = new();
             if (revisions.Count == 1)
             {
@@ -55,7 +61,7 @@ namespace GitUI
                         statuses: selectedRev.TreeGuid is null
 
                             // likely index commit without HEAD
-                            ? module.GetDiffFilesWithSubmodulesStatus(firstId: null, selectedRev.ObjectId, parentToSecond: null, cancellationToken)
+                            ? module.GetDiffFilesWithSubmodulesStatus(firstId: null, selectedRev.ObjectId, parentToSecond: null, _commitDataManager, cancellationToken)
 
                             // No parent for the initial commit
                             : module.GetTreeFiles(selectedRev.TreeGuid, full: true)));
@@ -74,7 +80,7 @@ namespace GitUI
                                 firstRev: new GitRevision(parentId),
                                 secondRev: selectedRev,
                                 summary: TranslatedStrings.DiffWithParent + GetDescriptionForRevision(parentId),
-                                statuses: module.GetDiffFilesWithSubmodulesStatus(parentId, selectedRev.ObjectId, actualRev.ParentIds[0], cancellationToken))));
+                                statuses: module.GetDiffFilesWithSubmodulesStatus(parentId, selectedRev.ObjectId, actualRev.ParentIds[0], _commitDataManager, cancellationToken))));
                 }
 
                 // Show combined (merge conflicts) when a single merge commit is selected
@@ -107,7 +113,7 @@ namespace GitUI
                 firstRev: firstRev,
                 secondRev: selectedRev,
                 summary: TranslatedStrings.DiffWithParent + GetDescriptionForRevision(firstRev.ObjectId),
-                statuses: module.GetDiffFilesWithSubmodulesStatus(firstRev.ObjectId, selectedRev.ObjectId, selectedRev.FirstParentId, cancellationToken)));
+                statuses: module.GetDiffFilesWithSubmodulesStatus(firstRev.ObjectId, selectedRev.ObjectId, selectedRev.FirstParentId, _commitDataManager, cancellationToken)));
 
             if (!AppSettings.ShowDiffForAllParents || revisions.Count > maxMultiCompare || !allowMultiDiff)
             {
@@ -183,14 +189,14 @@ namespace GitUI
                             firstRev: rev,
                             secondRev: selectedRev,
                             summary: TranslatedStrings.DiffWithParent + GetDescriptionForRevision(rev.ObjectId),
-                            statuses: module.GetDiffFilesWithSubmodulesStatus(rev.ObjectId, selectedRev.ObjectId, selectedRev.FirstParentId, cancellationToken))));
+                            statuses: module.GetDiffFilesWithSubmodulesStatus(rev.ObjectId, selectedRev.ObjectId, selectedRev.FirstParentId, _commitDataManager, cancellationToken))));
 
                 return fileStatusDescs;
             }
 
             IReadOnlyList<GitItemStatus> allAToB = fileStatusDescs[0].Statuses;
-            IReadOnlyList<GitItemStatus> allBaseToB = module.GetDiffFilesWithSubmodulesStatus(baseRevId, selectedRev.ObjectId, selectedRev.FirstParentId, cancellationToken);
-            IReadOnlyList<GitItemStatus> allBaseToA = module.GetDiffFilesWithSubmodulesStatus(baseRevId, firstRev.ObjectId, firstRev.FirstParentId, cancellationToken);
+            IReadOnlyList<GitItemStatus> allBaseToB = module.GetDiffFilesWithSubmodulesStatus(baseRevId, selectedRev.ObjectId, selectedRev.FirstParentId, _commitDataManager, cancellationToken);
+            IReadOnlyList<GitItemStatus> allBaseToA = module.GetDiffFilesWithSubmodulesStatus(baseRevId, firstRev.ObjectId, firstRev.FirstParentId, _commitDataManager, cancellationToken);
 
             GitItemStatusNameEqualityComparer comparer = new();
             List<GitItemStatus> sameBaseToAandB = allBaseToB.Intersect(allBaseToA, comparer).Except(allAToB, comparer).ToList();
@@ -272,18 +278,6 @@ namespace GitUI
 
             GitRevision GetActualRevisionForRevision(GitRevision revision)
                 => GetActualRevision is not null ? GetActualRevision(revision) : revision;
-        }
-
-        private GitModule GetModule()
-        {
-            GitModule module = _getModule();
-
-            if (module is null)
-            {
-                throw new ArgumentException($"Require a valid instance of {nameof(GitModule)}");
-            }
-
-            return module;
         }
     }
 }

@@ -2374,11 +2374,11 @@ namespace GitCommands
                 cancellationToken: cancellationToken);
         }
 
-        public IReadOnlyList<GitItemStatus> GetDiffFilesWithSubmodulesStatus(ObjectId? firstId, ObjectId? secondId, ObjectId? parentToSecond, CancellationToken cancellationToken)
+        public IReadOnlyList<GitItemStatus> GetDiffFilesWithSubmodulesStatus(ObjectId? firstId, ObjectId? secondId, ObjectId? parentToSecond, ICommitDataManager commitDataManager, CancellationToken cancellationToken)
         {
             StagedStatus stagedStatus = GetStagedStatus(firstId, secondId, parentToSecond);
             IReadOnlyList<GitItemStatus> status = GetDiffFilesWithUntracked(firstId?.ToString(), secondId?.ToString(), stagedStatus, cancellationToken: cancellationToken);
-            GetSubmoduleStatus(status, firstId, secondId);
+            GetSubmoduleStatus(status, firstId, secondId, commitDataManager);
             return status;
         }
 

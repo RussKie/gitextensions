@@ -89,7 +89,7 @@ namespace GitUI
             FilterWatermarkLabel.Font = new Font(FilterWatermarkLabel.Font, FontStyle.Italic);
             FilterComboBox.Font = new Font(FilterComboBox.Font, FontStyle.Bold);
 
-            _diffCalculator = new FileStatusDiffCalculator(() => Module);
+            _diffCalculator = new FileStatusDiffCalculator(serviceProvider: UICommands);
             _fullPathResolver = new FullPathResolver(() => Module.WorkingDir);
             _noItemStatuses = new[]
             {
