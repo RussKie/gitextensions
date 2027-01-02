@@ -6,6 +6,7 @@ namespace GitUITests.NBugReports;
 public sealed class UIReporterTests
 {
     private const string RootError = "root error";
+    private const string StartupFailed = "Startup failed.";
 
     [Test, TestCaseSource(typeof(UIReporterTests), nameof(GetFileNameTestCases))]
     public void GetFileName_should_extract_file_name_from_exception(Exception exception, string expectedDllName)
@@ -277,6 +278,34 @@ public sealed class UIReporterTests
 
         page.Expander.Should().NotBeNull();
         page.Expander!.Text.Should().Be(exception.Message);
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
+    public void CreateFailedToLoadAnAssemblyReport_should_show_missing_method_and_reinstall_guidance(bool wrapException)
+    {
+        const string methodName = "get_VScrollBar";
+        MissingMethodException missingMethod = new("ICSharpCode.TextEditor.TextAreaControl", methodName);
+        Exception exception = wrapException ? new InvalidOperationException(StartupFailed, missingMethod) : missingMethod;
+
+        TaskDialogPage page = UIReporter.TestAccessor.CreateFailedToLoadAnAssemblyReport(exception, isTerminating: false);
+
+        page.Heading.Should().Be(missingMethod.Message).And.Contain(methodName);
+        page.Text.Should().Contain("clean reinstall");
+        page.Buttons.Should().HaveCount(2);
+    }
+
+    [Test]
+    public void ReportFailedToLoadAnAssembly_should_recognize_wrapped_missing_method()
+    {
+        UIReporter.IgnoreFailedToLoadAnAssembly = true;
+        UIReporter reporter = new();
+
+        bool result = reporter.ReportFailedToLoadAnAssembly(
+            new InvalidOperationException(StartupFailed, new MissingMethodException()),
+            isTerminating: false);
+
+        result.Should().BeTrue();
     }
 
     [Test]

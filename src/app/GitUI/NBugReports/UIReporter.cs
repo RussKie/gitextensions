@@ -30,14 +30,15 @@ internal interface IBugReporter
     void ReportError(Exception exception, string rootError, StringBuilder text, OperationInfo operationInfo);
 
     /// <summary>
-    ///  Reports a failed assembly or DLL load error, typically caused by Windows updates.
+    ///  Reports a failed assembly or DLL load, or a missing method.
     /// </summary>
     /// <param name="exception">The exception to evaluate and potentially report.</param>
     /// <param name="isTerminating">Indicates whether the exception is terminating the application.</param>
     /// <returns><see langword="true" /> if the exception was handled; otherwise, <see langword="false" />.</returns>
     /// <remarks>
-    ///  Handles errors loading .NET assemblies or VC Runtime DLL (refer to https://github.com/gitextensions/gitextensions/issues/12511).
-    ///  These are transient errors typically caused by Windows updates.
+    ///  Assembly and VC Runtime DLL load errors can be transient Windows Update issues
+    ///  (refer to https://github.com/gitextensions/gitextensions/issues/12511).
+    ///  Missing methods can indicate mismatched or incomplete application files.
     /// </remarks>
     bool ReportFailedToLoadAnAssembly(Exception exception, bool isTerminating);
 }
@@ -195,14 +196,14 @@ internal sealed class UIReporter : IBugReporter
 
     private static TaskDialogPage CreateFailedToLoadAnAssemblyReport(Exception exception, bool isTerminating)
     {
-        string fileName = GetFileName(exception);
-
+        MissingMethodException? missingMethod = FindAssemblyLoadFailure(exception) as MissingMethodException;
+        string? fileName = missingMethod is null ? GetFileName(exception) : null;
         TaskDialogPage page = new()
         {
             Icon = TaskDialogIcon.Warning,
-            Caption = TranslatedStrings.FailedToLoadAnAssembly,
-            Heading = string.Format(TranslatedStrings.FailedToLoadFileOrAssemblyFormat, fileName),
-            Text = TranslatedStrings.FailedToLoadFileOrAssemblyText,
+            Caption = missingMethod is null ? TranslatedStrings.FailedToLoadAnAssembly : TranslatedStrings.RequiredMethodNotFound,
+            Heading = missingMethod?.Message ?? string.Format(TranslatedStrings.FailedToLoadFileOrAssemblyFormat, fileName),
+            Text = missingMethod is null ? TranslatedStrings.FailedToLoadFileOrAssemblyText : TranslatedStrings.RequiredMethodNotFoundText,
             AllowCancel = false,
             SizeToContent = true,
         };
@@ -211,10 +212,9 @@ internal sealed class UIReporter : IBugReporter
         restartButton.Click += (_, _) => InvokeRestartGE();
         page.Buttons.Add(restartButton);
 
-        // Only show the report button for non-.NET framework assemblies and non-VC Runtime DLLs
         // .NET framework assembly errors and VC Runtime DLL errors are typically transient (caused by Windows updates)
         // and should not generate NBug reports
-        if (!IsDotNetFrameworkAssembly(fileName) && !IsVCRuntimeDll(fileName))
+        if (fileName is null || (!IsDotNetFrameworkAssembly(fileName) && !IsVCRuntimeDll(fileName)))
         {
             TaskDialogCommandLinkButton reportButton = new(text: TranslatedStrings.ReportIssue, descriptionText: TranslatedStrings.ReportReproducedIssueDescription);
             reportButton.Click += (_, _) => ShowNBug(OwnerForm, exception, isExternalOperation: false, isUserExternalOperation: false, isTerminating);
@@ -259,6 +259,16 @@ internal sealed class UIReporter : IBugReporter
             }
         }
     }
+
+    private static Exception? FindAssemblyLoadFailure(Exception? exception)
+        => exception switch
+        {
+            MissingMethodException => exception,
+            FileNotFoundException fileNotFoundException when fileNotFoundException.Message.StartsWith("Could not load file or assembly", StringComparison.Ordinal) => exception,
+            DllNotFoundException dllNotFoundException when IsVCRuntimeDll(dllNotFoundException.Message) => exception,
+            not null => FindAssemblyLoadFailure(exception.InnerException),
+            _ => null,
+        };
 
     private static string GetFileName(Exception exception)
     {
@@ -348,7 +358,7 @@ internal sealed class UIReporter : IBugReporter
     /// <inheritdoc />
     public bool ReportFailedToLoadAnAssembly(Exception exception, bool isTerminating)
     {
-        if (!HasFailedToLoadAnAssembly(exception))
+        if (FindAssemblyLoadFailure(exception) is null)
         {
             return false;
         }
@@ -362,11 +372,6 @@ internal sealed class UIReporter : IBugReporter
         TaskDialog.ShowDialog(OwnerFormHandle, CreateFailedToLoadAnAssemblyReport(exception, isTerminating));
 
         return true;
-
-        static bool HasFailedToLoadAnAssembly(Exception exception)
-           => (exception is FileNotFoundException fileNotFoundException && fileNotFoundException.Message.StartsWith("Could not load file or assembly"))
-           || (exception is DllNotFoundException dllNotFoundException && IsVCRuntimeDll(dllNotFoundException.Message))
-           || (exception.InnerException is not null && HasFailedToLoadAnAssembly(exception.InnerException));
     }
 
     private static void ShowGitRepo(Form? ownerForm, string? workingDir)

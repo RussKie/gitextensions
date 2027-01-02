@@ -205,6 +205,8 @@ To be able to open this repository, you need to either:
     private readonly TranslationString _failedToLoadFileOrAssemblyFormat = new("Could not load file or assembly '{0}'.");
     private readonly TranslationString _failedToLoadFileOrAssemblyText = new("Most of the times the error is temporary, likely caused by Windows Update.");
     private readonly TranslationString _notConfigured = new("{0} not configured");
+    private readonly TranslationString _requiredMethodNotFound = new("Required method not found");
+    private readonly TranslationString _requiredMethodNotFoundText = new("This can happen if application files are missing or from different versions. Try a clean reinstall of the application.");
 
     private readonly TranslationString _failedToLoadPlugin = new("Plugin loading failure");
     private readonly TranslationString _failedToLoadPluginPopupText = new(@"Fail to load a plugin. Error:
@@ -451,6 +453,17 @@ Copy error details to clipboard?");
     public static string FailedToLoadFileOrAssemblyFormat => _instance.Value._failedToLoadFileOrAssemblyFormat.Text;
     public static string FailedToLoadFileOrAssemblyText => _instance.Value._failedToLoadFileOrAssemblyText.Text;
     public static string NotConfigured => _instance.Value._notConfigured.Text;
+
+    /// <summary>
+    ///  Gets the caption for an error caused by a missing method.
+    /// </summary>
+    public static string RequiredMethodNotFound => _instance.Value._requiredMethodNotFound.Text;
+
+    /// <summary>
+    ///  Gets the explanation and suggested remedy for a missing method.
+    /// </summary>
+    public static string RequiredMethodNotFoundText => _instance.Value._requiredMethodNotFoundText.Text;
+
     public static string FailedToLoadPlugin => _instance.Value._failedToLoadPlugin.Text;
     public static string FailedToLoadPluginPopupText => _instance.Value._failedToLoadPluginPopupText.Text;
 }

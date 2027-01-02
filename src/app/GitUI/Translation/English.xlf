@@ -10825,6 +10825,14 @@ Remote: {1}</source>
         <source>If you can consistently reproduce the issue, please report it.</source>
         <target />
       </trans-unit>
+      <trans-unit id="_requiredMethodNotFound.Text">
+        <source>Required method not found</source>
+        <target />
+      </trans-unit>
+      <trans-unit id="_requiredMethodNotFoundText.Text">
+        <source>This can happen if application files are missing or from different versions. Try a clean reinstall of the application.</source>
+        <target />
+      </trans-unit>
       <trans-unit id="_resetChangesCaption.Text">
         <source>Reset changes</source>
         <target />
